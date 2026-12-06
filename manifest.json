@@ -9,9 +9,10 @@
   "icons": [
     {
       "src": "icon.jpg",
-      "sizes": "512x512",
+      "sizes": "any",
       "type": "image/jpeg",
       "purpose": "any"
     }
   ]
 }
+
