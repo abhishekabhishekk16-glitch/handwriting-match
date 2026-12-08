@@ -1,0 +1,15 @@
+{
+  "name": "Handwriting Match",
+  "short_name": "Handwriting",
+  "description": "Student handwriting sample and assignment similarity screening prototype",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#09070f",
+  "theme_color": "#100b18",
+  "icons": [
+    {"src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
+  ]
+}
