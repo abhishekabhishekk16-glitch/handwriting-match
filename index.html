@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="manifest" href="manifest.json">
+  <title>Handwriting Match</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      padding: 20px;
+      max-width: 600px;
+      margin: 0 auto;
+      background-color: #121212;
+      color: #e0e0e0;
+    }
+    .card {
+      background: #1e1e1e;
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+      margin-bottom: 20px;
+      border: 1px solid #333;
+    }
+    h2, h3 { margin-top: 0; color: #ffffff; }
+    input, button {
+      padding: 12px;
+      margin: 8px 0;
+      width: 100%;
+      box-sizing: border-box;
+      border-radius: 8px;
+      border: 1px solid #444;
+      background: #2c2c2c;
+      color: white;
+      font-size: 16px;
+    }
+    input:focus { outline: none; border-color: #007bff; }
+    button {
+      background: #007bff;
+      color: white;
+      border: none;
+      cursor: pointer;
+      font-weight: bold;
+    }
+    button:hover { background: #0056b3; }
+    .delete-btn { background: #dc3545; width: auto; padding: 8px 12px; font-size: 14px; margin-left: 10px; }
+    .delete-btn:hover { background: #c82333; }
+    .logout-btn { width: auto; background: #444; }
+    .logout-btn:hover { background: #555; }
+    .hidden { display: none; }
+    ul { list-style-type: none; padding: 0; }
+    li {
+      background: #2c2c2c;
+      margin: 10px 0;
+      padding: 15px;
+      border-radius: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      border: 1px solid #444;
+    }
+    #auth-message { text-align: center; font-weight: bold; margin-top: 15px; }
+  </style>
+</head>
+<body>
+
+  <div id="auth-screen" class="card">
+    <h2>Login to Handwriting Match</h2>
+    <p style="color: #aaa;">Please log in to manage your students and assignments.</p>
+    <input type="email" id="email" placeholder="Email">
+    <input type="password" id="password" placeholder="Password">
+    <button id="login-btn">Log In</button>
+    <p id="auth-message"></p>
+  </div>
+
+  <div id="app-screen" class="hidden">
+    <div class="card" style="display: flex; justify-content: space-between; align-items: center;">
+      <h2>My Dashboard</h2>
+      <button id="logout-btn" class="logout-btn">Log Out</button>
+    </div>
+
+    <div class="card">
+      <h3>Add a New Student</h3>
+      <input type="text" id="student-name" placeholder="Student Name">
+      <button id="add-btn">Add Student</button>
+    </div>
+
+    <div class="card">
+      <h3>My Students</h3>
+      <ul id="student-list">
+        <li>Loading...</li>
+      </ul>
+    </div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = 'https://vospabftsyeccldvlrgu.supabase.co';
+    const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZvc3BhYmZ0c3llY2NsZHZscmd1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY3MzIyODEsImV4cCI6MjExMjMwODI4MX0.AMh-3K7noHgZKM-5E9BOuridrg1XIRwf7_xSLL_YPIU';
+
+    const authMsg = document.getElementById('auth-message');
+    let sb = null;
+
+    function setMsg(text, color) {
+      authMsg.style.color = color;
+      authMsg.textContent = text;
+    }
+
+    // Make sure the Supabase library loaded
+    if (!window.supabase || !window.supabase.createClient) {
+      setMsg("Error: Supabase library failed to load. Check your internet and reload.", '#ff6b6b');
+    } else {
+      sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    }
+
+    async function login() {
+      if (!sb) return;
+      const email = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+
+      if (!email || !password) {
+        setMsg("Enter email and password", '#ff6b6b');
+        return;
+      }
+
+      setMsg("Connecting...", '#007bff');
+
+      try {
+        const { error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) {
+          setMsg("Error: " + error.message, '#ff6b6b');
+        } else {
+          setMsg("", '#ff6b6b');
+          showApp();
+        }
+      } catch (err) {
+        setMsg("Network error: " + err.message, '#ff6b6b');
+      }
+    }
+
+    async function logout() {
+      await sb.auth.signOut();
+      document.getElementById('auth-screen').classList.remove('hidden');
+      document.getElementById('app-screen').classList.add('hidden');
+    }
+
+    async function checkSession() {
+      if (!sb) return;
+      try {
+        const { data } = await sb.auth.getSession();
+        if (data && data.session) showApp();
+      } catch (err) {
+        setMsg("Session check failed: " + err.message, '#ff6b6b');
+      }
+    }
+
+    function showApp() {
+      document.getElementById('auth-screen').classList.add('hidden');
+      document.getElementById('app-screen').classList.remove('hidden');
+      loadStudents();
+    }
+
+    async function addStudent() {
+      const name = document.getElementById('student-name').value.trim();
+      if (!name) return alert("Please enter a name");
+
+      const { data: { user } } = await sb.auth.getUser();
+
+      const { error } = await sb
+        .from('students')
+        .insert([{ name: name, user_id: user.id }]);
+
+      if (error) {
+        alert("Error adding student: " + error.message);
+      } else {
+        document.getElementById('student-name').value = '';
+        loadStudents();
+      }
+    }
+
+    async function loadStudents() {
+      const list = document.getElementById('student-list');
+      list.innerHTML = '<li>Loading...</li>';
+
+      const { data: students, error } = await sb
+        .from('students')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      list.innerHTML = '';
+
+      if (error) {
+        const li = document.createElement('li');
+        li.textContent = "Error: " + error.message;
+        list.appendChild(li);
+        return;
+      }
+
+      if (!students || students.length === 0) {
+        const li = document.createElement('li');
+        li.textContent = 'No students added yet.';
+        list.appendChild(li);
+        return;
+      }
+
+      students.forEach(student => {
+        const li = document.createElement('li');
+
+        const nameSpan = document.createElement('span');
+        const strong = document.createElement('strong');
+        strong.textContent = student.name;
+        nameSpan.appendChild(strong);
+
+        const right = document.createElement('div');
+        right.style.cssText = 'display:flex; align-items:center;';
+
+        const fileInput = document.createElement('input');
+        fileInput.type = 'file';
+        fileInput.style.cssText = 'width:160px; font-size:12px; padding:5px;';
+        fileInput.addEventListener('change', () => uploadFile(student.id, fileInput));
+
+        const delBtn = document.createElement('button');
+        delBtn.textContent = 'Delete';
+        delBtn.className = 'delete-btn';
+        delBtn.addEventListener('click', () => deleteStudent(student.id));
+
+        right.appendChild(fileInput);
+        right.appendChild(delBtn);
+        li.appendChild(nameSpan);
+        li.appendChild(right);
+        list.appendChild(li);
+      });
+    }
+
+    async function uploadFile(studentId, fileInput) {
+      const file = fileInput.files[0];
+      if (!file) return;
+
+      const { data: { user } } = await sb.auth.getUser();
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const filePath = `${user.id}/${Date.now()}_${safeName}`;
+
+      const { error: uploadError } = await sb.storage
+        .from('student-files')
+        .upload(filePath, file);
+
+      if (uploadError) {
+        alert("Error uploading file: " + uploadError.message);
+        fileInput.value = '';
+        return;
+      }
+
+      const { error: dbError } = await sb
+        .from('assignments')
+        .insert([{ user_id: user.id, student_id: studentId, title: file.name, file_path: filePath }]);
+
+      if (dbError) {
+        alert("Error saving file record: " + dbError.message);
+      } else {
+        alert("File uploaded successfully!");
+        fileInput.value = '';
+      }
+    }
+
+    async function deleteStudent(studentId) {
+      if (!confirm("Delete this student and all their files?")) return;
+
+      const { data: files } = await sb
+        .from('assignments')
+        .select('file_path')
+        .eq('student_id', studentId);
+
+      const { error: dbError } = await sb
+        .from('students')
+        .delete()
+        .eq('id', studentId);
+
+      if (dbError) {
+        alert("Error deleting student: " + dbError.message);
+        return;
+      }
+
+      if (files && files.length > 0) {
+        const paths = files.map(f => f.file_path).filter(p => p);
+        if (paths.length > 0) {
+          await sb.storage.from('student-files').remove(paths);
+        }
+      }
+
+      alert("Student deleted!");
+      loadStudents();
+    }
+
+    document.getElementById('login-btn').addEventListener('click', login);
+    document.getElementById('logout-btn').addEventListener('click', logout);
+    document.getElementById('add-btn').addEventListener('click', addStudent);
+    document.getElementById('password').addEventListener('keydown', e => {
+      if (e.key === 'Enter') login();
+    });
+
+    checkSession();
+  </script>
+</body>
+</html>
