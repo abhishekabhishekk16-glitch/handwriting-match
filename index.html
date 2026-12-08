@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Handwriting Match</title>
+  <!-- Supabase Library -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; padding: 20px; max-width: 600px; margin: 0 auto; background: #f9f9f9; }
+    .card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; }
+    input, button { padding: 10px; margin: 5px 0; width: 100%; box-sizing: border-box; border-radius: 4px; border: 1px solid #ccc; }
+    button { background: #007bff; color: white; border: none; cursor: pointer; font-weight: bold; }
+    button:hover { background: #0056b3; }
+    .delete-btn { background: #dc3545; width: auto; padding: 5px 10px; font-size: 14px; margin-left: 10px;}
+    .delete-btn:hover { background: #c82333; }
+    .hidden { display: none; }
+    ul { list-style-type: none; padding: 0; }
+    li { background: #f1f1f1; margin: 10px 0; padding: 10px; border-radius: 4px; display: flex; justify-content: space-between; align-items: center;}
+  </style>
+</head>
+<body>
+
+  <!-- ================= LOGIN SCREEN ================= -->
+  <div id="auth-screen" class="card">
+    <h2>Login to Handwriting Match</h2>
+    <p>Please log in to manage your students and assignments.</p>
+    <input type="email" id="email" placeholder="Email (e.g. test@test.com)">
+    <input type="password" id="password" placeholder="Password">
+    <button onclick="login()">Log In</button>
+    <p id="auth-message" style="color: red; text-align: center;"></p>
+  </div>
+
+  <!-- ================= MAIN APP SCREEN ================= -->
+  <div id="app-screen" class="hidden">
+    <div class="card" style="display: flex; justify-content: space-between; align-items: center;">
+      <h2 style="margin:0;">My Dashboard</h2>
+      <button onclick="logout()" style="width: auto; background: #6c757d;">Log Out</button>
+    </div>
+
+    <!-- Add Student -->
+    <div class="card">
+      <h3>Add a New Student</h3>
+      <input type="text" id="student-name" placeholder="Student Name">
+      <button onclick="addStudent()">Add Student</button>
+    </div>
+
+    <!-- Student List -->
+    <div class="card">
+      <h3>My Students</h3>
+      <ul id="student-list">
+        <li>Loading...</li>
+      </ul>
+    </div>
+  </div>
+
+  <script>
+    // ==========================================
+    // 1. INITIALIZE SUPABASE (REPLACE THESE 2 LINES)
+    // ==========================================
+    const supabaseUrl = 'YOUR_SUPABASE_URL'; // <--- PASTE YOUR URL HERE
+    const supabaseKey = 'YOUR_SUPABASE_ANON_KEY'; // <--- PASTE YOUR ANON KEY HERE
+    const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+
+    // ==========================================
+    // 2. AUTHENTICATION LOGIC
+    // ==========================================
+    async function login() {
+      const email = document.getElementById('email').value;
+      const password = document.getElementById('password').value;
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+
+      if (error) {
+        document.getElementById('auth-message').innerText = error.message;
+      } else {
+        showApp();
+      }
+    }
+
+    async function logout() {
+      await supabase.auth.signOut();
+      document.getElementById('auth-screen').classList.remove('hidden');
+      document.getElementById('app-screen').classList.add('hidden');
+    }
+
+    // Check if user is already logged in on page load
+    async function checkSession() {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session) {
+        showApp();
+      } else {
+        document.getElementById('auth-screen').classList.remove('hidden');
+      }
+    }
+
+    function showApp() {
+      document.getElementById('auth-screen').classList.add('hidden');
+      document.getElementById('app-screen').classList.remove('hidden');
+      loadStudents();
+    }
+
+    // ==========================================
+    // 3. STUDENT & ASSIGNMENT LOGIC
+    // ==========================================
+    async function addStudent() {
+      const name = document.getElementById('student-name').value;
+      if (!name) return alert("Please enter a name");
+
+      const { data: { user } } = await supabase.auth.getUser();
+      
+      const { error } = await supabase
+        .from('students')
+        .insert([{ name: name, user_id: user.id }]);
+
+      if (error) {
+        alert("Error adding student: " + error.message);
+      } else {
+        document.getElementById('student-name').value = '';
+        loadStudents();
+      }
+    }
+
+    async function loadStudents() {
+      const list = document.getElementById('student-list');
+      list.innerHTML = 'Loading...';
+
+      // Fetch students (RLS automatically ensures we only get OUR students)
+      const { data: students, error } = await supabase
+        .from('students')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        list.innerHTML = `<li>Error: ${error.message}</li>`;
+        return;
+      }
+
+      if (students.length === 0) {
+        list.innerHTML = '<li>No students added yet.</li>';
+        return;
+      }
+
+      list.innerHTML = '';
+      students.forEach(student => {
+        const li = document.createElement('li');
+        li.innerHTML = `
+          <span>${student.name}</span>
+          <div>
+            <!-- File Upload Input -->
+            <input type="file" id="file-${student.id}" style="width: 150px; display: inline-block;" onchange="uploadFile(${student.id}, this)">
+            <button onclick="deleteStudent(${student.id})" class="delete-btn">Delete</button>
+          </div>
+        `;
+        list.appendChild(li);
+      });
+    }
+
+    // ==========================================
+    // 4. FILE UPLOAD & DELETE LOGIC
+    // ==========================================
+    async function uploadFile(studentId, fileInput) {
+      const file = fileInput.files[0];
+      if (!file) return;
+
+      const { data: { user } } = await supabase.auth.getUser();
+      
+      // Create path: user_id/timestamp_filename
+      const filePath = `${user.id}/${Date.now()}_${file.name}`;
+
+      // Upload to Storage
+      const { error: uploadError } = await supabase.storage
+        .from('student-files')
+        .upload(filePath, file);
+
+      if (uploadError) {
+        alert("Error uploading file: " + uploadError.message);
+        fileInput.value = ''; // Reset input
+        return;
+      }
+
+      // Save record to Database
+      const { error: dbError } = await supabase
+        .from('assignments')
+        .insert([{ 
+          user_id: user.id, 
+          student_id: studentId, 
+          title: file.name, 
+          file_path: filePath 
+        }]);
+
+      if (dbError) {
+        alert("Error saving file record: " + dbError.message);
+      } else {
+        alert("File uploaded successfully!");
+        fileInput.value = ''; // Reset input
+      }
+    }
+
+    async function deleteStudent(studentId) {
+      if (!confirm("Delete this student and all their files?")) return;
+
+      // 1. Get file paths so we can delete physical files from storage
+      const { data: files } = await supabase
+        .from('assignments')
+        .select('file_path')
+        .eq('student_id', studentId);
+
+      // 2. Delete from Database (Cascade will remove assignments)
+      const { error: dbError } = await supabase
+        .from('students')
+        .delete()
+        .eq('id', studentId);
+
+      if (dbError) {
+        alert("Error deleting student: " + dbError.message);
+        return;
+      }
+
+      // 3. Delete physical files from Storage
+      if (files && files.length > 0) {
+        const paths = files.map(f => f.file_path).filter(p => p);
+        if (paths.length > 0) {
+          await supabase.storage.from('student-files').remove(paths);
+        }
+      }
+
+      alert("Student deleted!");
+      loadStudents(); // Refresh list
+    }
+
+    // Start the app by checking auth session
+    checkSession();
+  </script>
+</body>
+</html>
